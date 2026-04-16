@@ -1,0 +1,30 @@
+{
+  "name": "posimos-boilerplate",
+  "version": "1.0.0",
+  "description": "Posimos Plugin SDK boilerplate — starter template for POS terminal plugins (vanilla TypeScript)",
+  "license": "ISC",
+  "type": "module",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/posimos/pos-boilerplate.git"
+  },
+  "bugs": {
+    "url": "https://github.com/posimos/pos-boilerplate/issues"
+  },
+  "homepage": "https://github.com/posimos/pos-boilerplate#readme",
+  "engines": {
+    "node": ">=22.0.0"
+  },
+  "scripts": {
+    "dev": "concurrently \"vite build --watch\" \"serve dist --cors\"",
+    "build": "vite build",
+    "deploy": "node deploy.mjs",
+    "typecheck": "tsc --noEmit"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.0",
+    "serve": "^14.0.0",
+    "typescript": "^5.4.0",
+    "vite": "^5.2.0"
+  }
+}

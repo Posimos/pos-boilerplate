@@ -1,0 +1,5 @@
+node_modules/
+dist/
+posimos.app.json
+.idea/
+.DS_Store
