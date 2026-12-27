@@ -98,10 +98,11 @@ try {
 
 if (!response.ok) {
     console.error(`\nDeploy failed (HTTP ${response.status}):`);
-    if (body.message) console.error(` ${body.message}`);
+    const reason = body.error_description ?? body.message ?? body.error;
+    if (reason) console.error(` ${reason}`);
     if (body.errors) {
         for (const [field, messages] of Object.entries(body.errors)) {
-            console.error(` ${field}: ${messages.join(', ')}`);
+            console.error(` ${field}: ${[messages].flat().join(', ')}`);
         }
     }
     process.exit(1);
