@@ -1,75 +1,59 @@
 /**
- * Example plugin — Loyalty program integration.
+ * Example: a loyalty provider that gives each merchant a token of their own.
  *
- * Reads an `auth` entry from `pos.extras` (your backend sets it after
- * installation), wires a loyalty button, and records a transaction when
- * an order closes.
- *
- * To use this as your plugin's entry point, either:
- *   - replace the contents of `src/main.ts` with this file, or
- *   - import `activate` / `deactivate` from here inside `src/main.ts`.
+ * To use it as your app, make `src/main.ts` this one line:
+ *   export { activate } from '../examples/loyalty';
  */
 
-import { buildTransactionPayload, LoyaltyClient } from './client';
-import { runLoyaltyFlow } from './flow';
+import type { PosimosSDK } from '../../src/pos-sdk';
+import { buildTransaction, LoyaltyClient, LoyaltyError, spentPoints } from './client';
+import { cardKey, runLoyaltyFlow } from './flow';
+import { createOutbox } from './outbox';
 import type { LoyaltyAuth } from './types';
 
-type Disposable = { dispose(): void };
-
-const disposables: Disposable[] = [];
-
-export function activate(pos: any): void {
-  const auth = pos.extras.get('auth') as LoyaltyAuth | null;
-
-  if (!auth?.url || !auth?.token) {
+export async function activate(pos: PosimosSDK): Promise<void> {
+  const auth = await pos.extras.get<LoyaltyAuth>('auth');
+  if (!auth?.url || !auth.token) {
     pos.interface.notify({
-      message: 'Loyalty: missing auth (url/token) in extras',
-      severity: 'error',
+      title: 'Loyalty',
+      message: 'The loyalty program is not connected yet',
+      severity: 'warn',
     });
     return;
   }
 
-  const client = new LoyaltyClient(auth.url, auth.token);
+  const client = new LoyaltyClient(pos, auth);
+  const outbox = createOutbox(pos, client);
 
-  // Button in the order actions bar — opens the interactive flow.
-  disposables.push(
-    pos.interface.addButton('order_actions', {
-      label: 'Loyalty',
-      icon: 'wallet',
-      onClick: async () => {
-        try {
-          await runLoyaltyFlow(pos, client);
-        } catch (err: unknown) {
-          const message = err instanceof Error ? err.message : 'Loyalty error';
-          pos.interface.notify({ message, severity: 'error' });
-        }
-      },
-    }),
-  );
+  pos.interface.addButton('order_actions', {
+    label: 'Loyalty',
+    icon: 'pi pi-wallet',
+    emitIconClicked: true,
+  });
 
-  // On close, record the transaction if the customer is linked.
-  // Use appContext.isDiscountOwner to figure out how many points were redeemed.
-  disposables.push(
-    pos.on('order:closed', async ({ order }: any) => {
-      if (!order?.customer?.loyaltyCard) return;
+  // The button above, and the app's button on the Functions screen.
+  pos.on('app:icon_clicked', async () => {
+    try {
+      await runLoyaltyFlow(pos, client);
+    } catch (err) {
+      console.error('Loyalty:', err);
+      const { status, message } = err as Error & { status?: number };
+      pos.interface.notify({
+        title: 'Loyalty',
+        // A 403 of Posimos, not of the provider.
+        message: status === 403 && !(err instanceof LoyaltyError) ? 'Not allowed on this register. Ask your manager.' : message,
+        severity: 'error',
+      });
+    }
+  });
 
-      const isOurDiscount =
-        order.appContext?.isDiscountOwner && order.discountSource === 'app';
-      const bonusPayed = isOurDiscount ? Math.round(order.discountCents / 100) : 0;
+  pos.on('order:closed', async ({ order }) => {
+    const key = cardKey(order);
+    const code = (await pos.storage.get<string>(key)) ?? order.customer?.loyaltyCard;
+    if (!order.customer || !code) return;
+    outbox.add(buildTransaction(order, code, spentPoints(order)));
+    await pos.storage.remove(key);
+  });
 
-      try {
-        await client.createTransaction(
-          buildTransactionPayload(order, order.customer.loyaltyCard, bonusPayed),
-        );
-        pos.interface.notify({ message: 'Loyalty transaction recorded', severity: 'success' });
-      } catch {
-        pos.interface.notify({ message: 'Failed to record loyalty transaction', severity: 'warn' });
-      }
-    }),
-  );
-}
-
-export function deactivate(): void {
-  for (const d of disposables) d.dispose();
-  disposables.length = 0;
+  outbox.send(); // what was left from the last time
 }

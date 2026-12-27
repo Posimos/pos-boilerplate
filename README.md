@@ -1,79 +1,70 @@
-# Posimos Plugin Boilerplate
+# Posimos register app: starter
 
-Vanilla TypeScript starter for building plugins for the [Posimos POS](https://posimos.com). Plugins run inside a sandboxed iframe in the POS terminal and can react to order events, display custom UI, apply discounts, and call external APIs.
+Plain TypeScript with Vite. An app for the [Posimos](https://posimos.com) register is one file, `bundle.js`, that exports `activate(pos)`. It runs in a sandboxed iframe in the register, reacts to orders, shows buttons and windows, and calls your server.
 
-A plugin is a single `bundle.js` exporting `activate(pos)` and `deactivate()`. No framework required — bring your own (React, Vue, Svelte) if you need one.
+Step by step from nothing to a working app: [Build your first register app](https://docs.posimos.com/pos-terminal/guides/first-register-app).
 
-## Quick start
+## Start
+
+You need Node.js 22 or newer.
 
 ```bash
-git clone https://github.com/posimos/pos-boilerplate.git my-plugin
-cd my-plugin
+git clone https://github.com/posimos/pos-boilerplate.git my-app
+cd my-app
 npm install
-
-# Watch build + static server on dist/ (http://localhost:3000/bundle.js)
-npm run dev
-
-# Production build → dist/bundle.js
-npm run build
-
-# Typecheck
-npm run typecheck
 ```
 
-## Project structure
+| Command | What it does |
+|---|---|
+| `npm run dev` | Builds at each change and serves `http://localhost:3000/bundle.js` |
+| `npm run build` | Builds `dist/bundle.js` |
+| `npm run typecheck` | Checks the types |
+| `npm run deploy` | Builds, signs and uploads the bundle |
+
+## Files
 
 ```
-src/main.ts                 Plugin entry — exports activate / deactivate
-examples/loyalty/           Reference loyalty-program integration (not built)
-posimos.app.json.example    Deploy credentials template (copy to posimos.app.json)
-deploy.mjs                  Build, sign (HMAC), upload to Posimos
-vite.config.ts              Library-mode build → dist/bundle.js (ES)
-tsconfig.json
+src/main.ts                 your app: exports activate(pos)
+src/style.css               its styles, the build puts them into bundle.js
+src/pos-sdk.ts              types of the SDK
+examples/loyalty/           a complete app to read, it is not built
+vite.config.ts              build settings
+deploy.mjs                  builds, signs and uploads the bundle
+posimos.app.json.example    copy it to posimos.app.json for the upload
 ```
 
-The default `src/main.ts` is a single-file tour of the SDK: events, buttons, prompts, notifications, modal, storage. Swap it out for your own plugin code.
+`src/main.ts` shows an event, a button, a prompt, storage, a question and a window. Replace it with your code.
 
-## Plugin entry contract
+The register calls `activate` once each time it loads the app. There is nothing to clean up: when it unloads the app, it deletes the iframe with all timers and listeners in it and removes the app's buttons.
 
-```typescript
-export function activate(pos: any): void {
-  // Subscribe to events, register buttons, etc.
-  // The POS injects the SDK object when the bundle loads.
-}
+## Run it in the register
 
-export function deactivate(): void {
-  // Dispose listeners and buttons the host gave you.
-}
-```
+1. Install your app from the **Marketplace** in the dashboard. A draft is visible to you and to your test merchants.
+2. Run `npm run dev`.
+3. Open the register in a browser on the same computer and sign in again.
+4. Open **Functions**, move the mouse over your app in the row at the top and press the gear.
+5. Turn on **Development mode**, enter `http://localhost:3000/bundle.js` as **Bundle URL** and press **Save & Reload**.
 
-Both exports are required.
+After that the register loads each new build by itself within a few seconds.
 
-## Loading in POS dev mode
-
-1. Run `npm run dev` — Vite rebuilds on save, `serve` hosts `dist/` (port shown in terminal output)
-2. POS → Settings → Applications → Development mode
-3. Paste bundle URL: `http://localhost:3000/bundle.js`
-4. Changes rebuild automatically — the POS hot-reloads on `dist/bundle.version` change
-
-## Deploying
+## Upload
 
 ```bash
 cp posimos.app.json.example posimos.app.json
-# Edit posimos.app.json — set applicationId + applicationSecret (from the Developer Portal)
-
-npm run deploy
-npm run deploy -- "Added loyalty points feature"   # optional release notes
 ```
 
-`deploy.mjs` builds, HMAC-signs `dist/bundle.js`, and POSTs it to `https://posimos.com/api/v1/applications/deploy`.
+Fill in the App ID and the Secret key from the **Integration** tab of your application. The file is in `.gitignore`: keep it out of your repository.
+
+```bash
+npm run deploy
+npm run deploy -- "What is new in this version"
+```
 
 ## Loyalty example
 
-`examples/loyalty/` shows a full real-world flow: read installation config from `pos.extras`, scan a loyalty card, look up a customer in a third-party service, apply a points-as-discount, and record the transaction on `order:closed`. See `examples/loyalty/README.md`.
+`examples/loyalty/` scans a card, asks a loyalty service for the points, takes them off the order as a discount and sends the paid sale, also when it was paid without a connection. See [its README](examples/loyalty/README.md).
 
-## SDK reference for AI assistants
+## Documentation
 
-Download [`AGENTS.md`](https://docs.posimos.com/AGENTS.md) from the Posimos docs and drop it into your project root. Tools like Claude Code, Codex, and Cursor pick it up as project context and can generate SDK-aware code.
-
-Full developer docs: <https://docs.posimos.com>
+- [Register SDK](https://docs.posimos.com/pos-terminal/overview)
+- [`AGENTS.md`](https://docs.posimos.com/AGENTS.md): rules, types and examples in one file for AI coding assistants. Put it into the root of your project.

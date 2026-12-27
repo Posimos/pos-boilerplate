@@ -1,12 +1,15 @@
 import { defineConfig } from 'vite';
 import { resolve } from 'path';
 import fs from 'fs';
+import cssInjectedByJs from 'vite-plugin-css-injected-by-js';
 
 export default defineConfig({
   define: {
     'process.env.NODE_ENV': JSON.stringify('production'),
   },
   plugins: [
+    // The register loads bundle.js and nothing beside it, so styles have to be inside it.
+    cssInjectedByJs(),
     {
       name: 'write-version',
       // Write a tiny version file alongside the bundle after every build.
@@ -19,9 +22,6 @@ export default defineConfig({
     },
   ],
   build: {
-    // Required — plugins run in a null-origin sandboxed iframe and cannot
-    // load external CSS files. All CSS must be inlined into the JS bundle.
-    cssCodeSplit: false,
     lib: {
       entry: resolve(__dirname, 'src/main.ts'),
       formats: ['es'],

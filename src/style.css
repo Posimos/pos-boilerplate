@@ -1,0 +1,13 @@
+/* The page already has the font, basic styles and colours of the register, dark theme included. */
+.demo {
+  display: grid;
+  align-content: start;
+  gap: 1rem;
+  min-height: 100vh;
+  padding: 1.5rem;
+  background: var(--card);
+}
+
+.demo p {
+  color: var(--muted-foreground);
+}

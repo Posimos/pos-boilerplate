@@ -1,100 +1,75 @@
-import { buildTransactionPayload, LoyaltyClient } from './client';
+import type { PosimosSDK, SdkOrder } from '../../src/pos-sdk';
+import { buildTransaction, type LoyaltyClient } from './client';
 
-/**
- * Interactive loyalty flow triggered from a button:
- *   1. Prompt for the loyalty card code
- *   2. Fetch customer from the loyalty provider
- *   3. Prompt redeemable amount, validate with /check in a loop
- *   4. Associate customer in Posimos + apply the discount
- */
-export async function runLoyaltyFlow(pos: any, client: LoyaltyClient): Promise<void> {
-  // Step 1 — scan or type the loyalty card.
+/** Where the card number waits until the order is paid. */
+export const cardKey = (order: SdkOrder): string => `card:${order.clientTimestampMs}`;
+
+/** Card number, customer, points to spend, discount. */
+export async function runLoyaltyFlow(pos: PosimosSDK, client: LoyaltyClient): Promise<void> {
+  const order = await pos.orders.getCurrent();
+  if (!order) {
+    pos.interface.notify({ message: 'Open an order first', severity: 'warn' });
+    return;
+  }
+
   const input = await pos.interface.prompt({
     title: 'Loyalty program',
     fields: [
-      {
-        key: 'code',
-        type: 'text',
-        label: 'Loyalty card',
-        placeholder: 'Scan QR or enter code',
-        scannable: true,
-      },
+      { key: 'code', type: 'text', label: 'Loyalty card', placeholder: 'Scan or type the number', scannable: true, required: true },
     ],
   });
-  if (!input) return;
-
-  const code = String(input.code).trim();
+  const code = String(input?.code ?? '').trim();
   if (!code) return;
 
-  // Step 2 — look up customer.
-  const userResult = await client.getUser(code);
-  if (userResult.status !== 'ok' || !userResult.data) {
-    pos.interface.notify({ message: 'Customer not found', severity: 'warn' });
+  const user = await client.getUser(code);
+  if (!user) {
+    pos.interface.notify({ message: 'This card is not known', severity: 'warn' });
     return;
   }
-
-  const user = userResult.data;
-  const balance = user.balance ?? 0;
   const name = [user.firstName, user.lastName].filter(Boolean).join(' ') || 'Customer';
 
-  const order = await pos.orders.getCurrent();
-  if (!order) {
-    pos.interface.notify({ message: 'No active order', severity: 'warn' });
-    return;
-  }
+  const points = await askPoints(pos, client, order, code, name, user.balance);
+  if (points === null) return;
 
-  // Can't redeem more than the order subtotal (whole units).
-  const maxBonus = Math.min(balance, Math.floor(order.subtotalCents / 100));
+  // pos.cart works with the order on the screen: make sure it is still ours.
+  const current = await pos.orders.getCurrent();
+  if (current?.clientTimestampMs !== order.clientTimestampMs) return;
 
-  // Step 3 — prompt redemption, validate with /check in a loop.
-  const bonusAmount = await promptAndValidateBonus(pos, client, order, code, name, balance, maxBonus);
-  if (bonusAmount === null) return;
-
-  // Step 4 — associate customer + apply discount.
-  await pos.cart.findOrCreateAndSetCustomer({
-    name,
-    phone: user.phone ?? undefined,
-    loyaltyCard: code,
-  });
-
-  if (bonusAmount > 0) {
-    // setDiscount marks this plugin as the discount owner, so you can
-    // recognise it on `order:closed` via `order.appContext.isDiscountOwner`.
-    await pos.cart.setDiscount({ amountCents: bonusAmount * 100 });
-  }
+  await pos.cart.findOrCreateAndSetCustomer({ name, phone: user.phone, loyaltyCard: code });
+  // A customer found by phone keeps the card saved before, so ours is remembered here.
+  await pos.storage.set(cardKey(order), code);
+  if (points > 0) await pos.cart.setDiscount({ amountCents: Math.round(points * 100) });
 
   pos.interface.notify({
-    message: bonusAmount > 0 ? `${name}: ${bonusAmount} bonuses applied` : `${name} linked`,
+    message: points > 0 ? `${name}: ${points} points applied` : `${name} is on the order`,
     severity: 'success',
   });
 }
 
-async function promptAndValidateBonus(
-  pos: any,
+/** Asks until the provider agrees. null when the cashier cancelled. */
+async function askPoints(
+  pos: PosimosSDK,
   client: LoyaltyClient,
-  order: any,
+  order: SdkOrder,
   code: string,
   name: string,
   balance: number,
-  maxBonus: number,
 ): Promise<number | null> {
   while (true) {
-    const bonusInput = await pos.interface.prompt({
-      title: `${name} — ${balance} bonuses available`,
+    const answer = await pos.interface.prompt({
+      title: name,
+      message: `${balance} points available`,
       fields: [
-        { key: 'amount', type: 'number', label: 'Bonuses to apply', placeholder: '0', min: 0, max: maxBonus },
+        { key: 'points', type: 'number', label: 'Points to spend', placeholder: '0', min: 0, max: Math.min(balance, order.totalCents / 100) },
       ],
       submitLabel: 'Apply',
     });
+    if (!answer) return null;
 
-    if (!bonusInput) return null;
+    // Whole cents, so that the discount and what we send are the same.
+    const points = Math.round(Number(answer.points ?? 0) * 100) / 100;
+    if (await client.check(buildTransaction(order, code, points))) return points;
 
-    const bonusAmount = Number(bonusInput.amount) || 0;
-    const payload = buildTransactionPayload(order, code, bonusAmount);
-    const checkResult = await client.check(payload);
-
-    if (checkResult.status === 'ok') return bonusAmount;
-
-    pos.interface.notify({ message: 'Validation failed — try a different amount', severity: 'error' });
+    pos.interface.notify({ message: 'These points cannot be spent on this order. Try another amount.', severity: 'warn' });
   }
 }
