@@ -1,42 +1,46 @@
-# Loyalty Program Example
+# Loyalty example
 
-A reference implementation showing how to integrate a third-party **loyalty program** with Posimos. Abstracted — swap the `LoyaltyClient` class for your provider's SDK or REST API.
+Connects the register to a loyalty service that gives each merchant a token of their own. The service here is made up: change `client.ts` and `types.ts` to yours.
 
-This example is **not built** by default. It illustrates patterns you can copy into `src/main.ts` (or split across multiple files) for your own plugin.
+1. The cashier taps **Loyalty** and scans the card.
+2. The app asks the service for the guest and their points.
+3. The cashier enters how many points to spend, and the service confirms that it is possible.
+4. The app puts the customer on the order and sets the discount.
+5. When the order is paid, the sale goes to the service. Without a connection it waits on the device and goes with the next sale or the next start.
 
-## What it demonstrates
+| File | What is in it |
+|---|---|
+| `index.ts` | `activate(pos)`: the button and the events |
+| `flow.ts` | Steps 1 to 4 |
+| `client.ts` | Calls to the service, and the sale made from an order |
+| `outbox.ts` | Keeps paid sales until the service has them |
+| `types.ts` | Shapes of the data |
 
-- Reading installation-level config from `pos.extras` (API URL, auth token)
-- Scanning a loyalty card via `pos.interface.prompt({ fields: [{ scannable: true }] })`
-- Looking up a customer in a third-party service
-- Applying a **points-as-discount** flow with pre-validation against the loyalty backend
-- Associating a customer with the active order via `pos.cart.findOrCreateAndSetCustomer`
-- Recording a transaction on `order:closed`, using `order.appContext.isDiscountOwner` to tell the loyalty backend how many points the customer just spent
+## Use it as your app
 
-## Files
+Make `src/main.ts` this one line:
 
-- `index.ts` — `activate(pos)` / `deactivate()` — wires events and the button
-- `flow.ts` — interactive flow: prompt → lookup → validate → apply discount
-- `client.ts` — thin HTTP wrapper around a generic loyalty REST API
-- `types.ts` — request/response shapes
+```typescript
+export { activate } from '../examples/loyalty';
+```
 
-## Installation-level config (`pos.extras`)
+## Settings of a merchant
 
-Your backend sets these when the merchant installs the plugin. You can POST them via the Applications Extras API:
+The app reads the address and the token of the service from `pos.extras`. Your server writes them after the merchant has installed the app, with the installation token:
 
 ```bash
 curl -X POST https://posimos.com/api/v1/applications/extras \
-  -H "Authorization: Bearer {app_installation_token}" \
+  -H "Authorization: Bearer {installation_token}" \
   -H "Content-Type: application/json" \
   -d '{"key": "auth", "value": {"url": "https://loyalty.example.com", "token": "..."}}'
 ```
 
-In the plugin, read them synchronously from cache at activation time:
+Everyone who works at the register can read this value, so the token must not open more than the register needs. If your loyalty service is your own, you need no token: Posimos signs the calls. The [Loyalty App guide](https://docs.posimos.com/marketplace/guidelines/loyalty) shows this shorter version.
 
-```typescript
-const auth = pos.extras.get<{ url: string; token: string }>('auth');
-```
+## Good to know
 
-## Using it as your plugin entry
-
-Replace `src/main.ts` with the contents of `examples/loyalty/index.ts` (and adjust imports). Or import selectively.
+- Calls use `pos.api.fetchExternal`, so the service needs no CORS headers. The address must start with `https://`.
+- The spent points are read from the paid order, not remembered from the prompt: the cashier can remove the discount, and the register can lower it.
+- The `id` of a sale stays the same when it is sent again. The service must save each sale once.
+- The points field takes decimals from register version 1.3.3. Older versions take whole numbers.
+- Returns are not in this example. The guide shows them.

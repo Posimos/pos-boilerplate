@@ -1,38 +1,27 @@
-/**
- * Generic loyalty-provider API shapes. Adapt field names to your provider.
- */
+/** Shapes of a made-up loyalty provider. Change them to those of yours. */
 
+/** Settings of one merchant. Your server writes them to `pos.extras`. */
 export interface LoyaltyAuth {
   url: string;
   token: string;
-}
-
-export interface LoyaltyApiResponse<T = unknown> {
-  status: 'ok' | 'error';
-  data?: T;
-  message?: string;
 }
 
 export interface LoyaltyUser {
   firstName?: string;
   lastName?: string;
   phone?: string;
-  /** Current redeemable balance in whole currency units (not cents). */
+  /** Points to spend. One point is worth one unit of the currency, 12.5 points are possible. */
   balance: number;
 }
 
-export interface LoyaltyTransactionPayload {
-  /** Stable identifier for this order — use clientTimestampMs. */
+/** Amounts are in units of the currency, not in cents. */
+export interface LoyaltyTransaction {
+  /** Stays the same when the same sale is sent again. */
   id: string;
+  /** Card number. */
   code: string;
-  /** Order subtotal in whole currency units (convert from cents). */
   sum: number;
-  /** Points the customer redeemed on this order (whole units). */
+  /** Points spent on this order. */
   bonusPayed: number;
-  products: { id: number; name: string; quantity: number; price: number }[];
-  closedAt: string;
+  products: { id: number; name: string; quantity: number; sum: number }[];
 }
-
-export type LoyaltyUserResponse = LoyaltyApiResponse<LoyaltyUser>;
-export type LoyaltyCheckResponse = LoyaltyApiResponse;
-export type LoyaltyTransactionResponse = LoyaltyApiResponse;
