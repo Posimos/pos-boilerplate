@@ -1,84 +1,47 @@
 /**
- * Posimos Plugin — entry point.
+ * Entry of the app.
  *
- * The POS host loads this bundle inside a sandboxed iframe and calls `activate(pos)`
- * once, passing in the SDK. Subscribe to events, register UI, and return.
- * Return cleanup from `deactivate()` so the next build can load cleanly.
+ * The register loads this bundle in a sandboxed iframe and calls `activate(pos)` once.
+ * Nothing has to be cleaned up: when the register unloads the app, it deletes the iframe
+ * with all listeners and timers in it and removes the app's buttons.
  *
- * This file is a single-file demo that exercises the common SDK surface:
- *   - event listeners (`pos.on`)
- *   - buttons (`pos.interface.addButton`)
- *   - host-rendered prompts (`pos.interface.prompt`)
- *   - notifications (`pos.interface.notify`)
- *   - modals with custom HTML (`pos.interface.showModal`)
- *   - per-device storage (`pos.storage`)
- *
- * For a more complete real-world example (loyalty program integration),
- * see `examples/loyalty/`.
- *
- * SDK reference: https://docs.posimos.com/AGENTS.md
+ * This demo shows an event, a button, a prompt, storage, a question and a window.
+ * A complete app: `examples/loyalty/`. All of the SDK: https://docs.posimos.com
  */
 
-type Disposable = { dispose(): void };
+import type { ClickOrigin, PosimosSDK, PromptResult } from './pos-sdk';
+import './style.css';
 
-const disposables: Disposable[] = [];
-
-export function activate(pos: any): void {
-  pos.interface.notify({
-    title: 'Plugin loaded',
-    message: `Hello from ${pos.terminal.merchantName}`,
-    severity: 'success',
+export async function activate(pos: PosimosSDK): Promise<void> {
+  pos.on('order:closed', ({ order }) => {
+    console.log('[app] paid:', order.orderNumber, order.totalCents);
   });
 
-  // ── Events ────────────────────────────────────────────────────────────────
-  // Subscribe to POS lifecycle events. Keep the returned Disposable so you
-  // can dispose in deactivate() — otherwise listeners leak on hot reload.
-  disposables.push(
-    pos.on('order:opened', ({ order }: any) => {
-      console.log('[plugin] order opened:', order.orderNumber);
-    }),
-    pos.on('order:closed', ({ order }: any) => {
-      console.log('[plugin] order closed:', order.orderNumber, order.totalCents);
-    }),
-  );
+  // With `emitIconClicked` a tap comes as the event `app:icon_clicked`. The app's own button
+  // on the Functions screen sends the same event, so one handler is enough for both.
+  pos.interface.addButton('order_actions', {
+    label: 'Open demo',
+    icon: 'pi pi-star',
+    emitIconClicked: true,
+  });
 
-  // ── Buttons ───────────────────────────────────────────────────────────────
-  // Register a button in the order-actions bar. `emitIconClicked: true` routes
-  // clicks through the `app:icon_clicked` event — handy when you want a single
-  // handler for buttons AND the Settings → Applications card.
-  disposables.push(
-    pos.interface.addButton('order_actions', {
-      label: 'Open demo',
-      icon: 'star',
-      emitIconClicked: true,
-    }),
-  );
-
-  // ── app:icon_clicked ─────────────────────────────────────────────────────
-  // Fired when the user taps any button with `emitIconClicked: true`, OR the
-  // app card in Settings → Applications. `place` tells you where from.
-  disposables.push(
-    pos.on('app:icon_clicked', async ({ place }: any) => {
-      // Chain a few host-rendered UIs to show the common flows:
-      await handleIconClicked(pos, place);
-    }),
-  );
+  pos.on('app:icon_clicked', async ({ place }) => {
+    try {
+      await runDemo(pos, place);
+    } catch (err) {
+      console.error('[app]', err);
+      pos.interface.notify({ severity: 'error', message: 'Something went wrong. Try again.' });
+    }
+  });
 }
 
-export function deactivate(): void {
-  for (const d of disposables) d.dispose();
-  disposables.length = 0;
-}
-
-async function handleIconClicked(pos: any, place: string): Promise<void> {
-  // ── Prompt ─────────────────────────────────────────────────────────────
-  // Host-rendered form — no need to build a modal UI for simple input.
-  // Field types: 'text' | 'number' | 'select'. Returns null if cancelled.
+async function runDemo(pos: PosimosSDK, place: ClickOrigin): Promise<void> {
+  // A form drawn by the register. null when the cashier cancelled.
   const input = await pos.interface.prompt({
     title: 'Quick demo',
-    message: `You clicked from: ${place}`,
+    message: `You tapped: ${place}`,
     fields: [
-      { key: 'name', type: 'text', label: 'Your name', placeholder: 'e.g. Sam' },
+      { key: 'name', type: 'text', label: 'Your name', placeholder: 'e.g. Sam', required: true },
       { key: 'count', type: 'number', label: 'Count', min: 1, max: 10 },
       {
         key: 'tier',
@@ -92,51 +55,36 @@ async function handleIconClicked(pos: any, place: string): Promise<void> {
     ],
     submitLabel: 'Continue',
   });
-
   if (!input) return;
 
-  // ── Storage ───────────────────────────────────────────────────────────────
-  // Per-device, persisted locally across sessions. For multi-device sync
-  // (e.g. API tokens shared by the whole installation) use `pos.extras`.
+  // Kept on this device. For data all registers of the merchant share, use `pos.extras`.
   await pos.storage.set('last_input', input);
 
-  // ── Confirm ───────────────────────────────────────────────────────────────
   const confirmed = await pos.interface.confirm({
-    title: 'Show modal?',
-    message: `Saved input: ${JSON.stringify(input)}. Open the modal demo?`,
+    title: 'Open the window?',
+    message: 'Your answers are saved on this device.',
     acceptLabel: 'Yes',
     rejectLabel: 'No',
   });
-
-  if (!confirmed) {
-    pos.interface.notify({ message: 'Ok — nothing more', severity: 'info' });
-    return;
-  }
-
-  // ── Modal ─────────────────────────────────────────────────────────────────
-  // When showModal() is called, the iframe goes full-screen. Your plugin
-  // renders directly into document.body — there is no shadow DOM.
-  const modal = pos.interface.showModal({
-    title: 'Modal demo',
-    width: 520,
-    height: 360,
-    onOpen: () => {
-      document.body.innerHTML = `
-        <div style="font-family: system-ui; padding: 2rem; color: #fff; background: #111; min-height: 100vh; box-sizing: border-box;">
-          <h1 style="margin: 0 0 1rem;">Hello, ${escapeHtml(String(input.name ?? ''))}</h1>
-          <p style="opacity: .8">Count: ${Number(input.count ?? 0)} · Tier: ${escapeHtml(String(input.tier ?? ''))}</p>
-          <button id="posimos-demo-close" style="margin-top: 2rem; padding: .75rem 1.5rem; font-size: 1rem;">Close</button>
-        </div>
-      `;
-      document.getElementById('posimos-demo-close')!.addEventListener('click', () => modal.close());
-    },
-    onClose: () => {
-      // Clean up any DOM you created.
-      document.body.innerHTML = '';
-    },
-  });
+  if (confirmed) openWindow(pos, input);
 }
 
-function escapeHtml(s: string): string {
-  return s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c] as string));
+/** The window shows the page of the app: draw into `document.body`. */
+function openWindow(pos: PosimosSDK, input: NonNullable<PromptResult>): void {
+  const heading = document.createElement('h1');
+  heading.textContent = `Hello, ${input.name}`;
+
+  const details = document.createElement('p');
+  details.textContent = `Count: ${input.count ?? 'not set'}. Tier: ${input.tier || 'not set'}.`;
+
+  const close = document.createElement('button');
+  close.textContent = 'Close';
+
+  const page = document.createElement('main');
+  page.className = 'demo';
+  page.append(heading, details, close);
+  document.body.replaceChildren(page);
+
+  const modal = pos.interface.showModal({ title: 'Window demo', width: 520, height: 360 });
+  close.addEventListener('click', () => modal.close());
 }
