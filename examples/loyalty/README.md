@@ -42,5 +42,5 @@ Everyone who works at the register can read this value, so the token must not op
 - Calls use `pos.api.fetchExternal`, so the service needs no CORS headers. The address must start with `https://`.
 - The spent points are read from the paid order, not remembered from the prompt: the cashier can remove the discount, and the register can lower it.
 - The `id` of a sale stays the same when it is sent again. The service must save each sale once.
-- The points field takes decimals from register version 1.3.3. Older versions take whole numbers.
+- The points field takes decimals from register version 1.3.4. Older versions take whole numbers.
 - Returns are not in this example. The guide shows them.

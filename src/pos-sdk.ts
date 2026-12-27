@@ -500,7 +500,7 @@ export interface PromptFieldBase {
   key: string;
   label: string;
   placeholder?: string;
-  required?: boolean;                        // from version 1.3.3 the prompt stays open while it is empty
+  required?: boolean;                        // from version 1.3.4 the prompt stays open while it is empty
   defaultValue?: string | number | null;
 }
 
@@ -510,7 +510,7 @@ export interface PromptTextField extends PromptFieldBase {
 }
 
 export interface PromptNumberField extends PromptFieldBase {
-  type: 'number';                            // decimals from version 1.3.3, before that whole numbers
+  type: 'number';                            // decimals from version 1.3.4, before that whole numbers
   min?: number;
   max?: number;
 }
